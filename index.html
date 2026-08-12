@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="pt-br" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pacopedra - Gestão de RH</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        rh: { 50: '#ecfdf5', 100: '#d1fae5', 500: '#10b981', 600: '#059669', 700: '#047857', 800: '#065f46', 900: '#064e3b' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .glass-overlay { backdrop-filter: blur(12px); background-color: rgba(15, 23, 42, 0.85); z-index: 1000; }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #059669; border-radius: 50%; width: 32px; height: 32px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-4px); }
+            75% { transform: translateX(4px); }
+        }
+        .shake-me { animation: shake 0.2s ease-in-out 0s 2; }
+
+        input[type="date"]::-webkit-calendar-picker-indicator { display: none; -webkit-appearance: none; }
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: #f1f1f1; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #ccc; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-100/70 text-slate-800 min-h-full flex flex-col antialiased">
+
+    <!-- LOGIN OVERLAY -->
+    <div id="login-overlay" class="fixed inset-0 flex items-center justify-center glass-overlay px-4">
+        <div class="bg-white rounded-3xl p-8 sm:p-10 w-full max-w-md text-center shadow-2xl border border-slate-100">
+            <div class="mb-10">
+                <img src="https://media.licdn.com/dms/image/v2/C4E1BAQEz2b3JzU1yXg/company-background_10000/company-background_10000/0/1584110762080/pacopedra_obras_de_infraestrutura_cover?e=2147483647&v=beta&t=swVZCqY1quMXcVjRJpTyMsnuUBe2NuY-0XWGRkpMRe0" 
+                     alt="Pacopedra Logo" class="w-auto h-16 mx-auto mb-4 object-cover">
+                <h2 class="text-2xl font-extrabold mb-1 tracking-tight text-slate-900">Acesso Restrito</h2>
+                <p class="h-1 text-slate-500 text-sm font-medium">Insira o Token JWT Pacopedra</p>
+            </div>
+            
+            <div class="space-y-2">
+                <div class="h-2 flex items-center justify-center">
+                    <p id="login-error-msg" class="h-5 text-rose-500 text-[11px] font-black uppercase tracking-widest"></p>
+                </div>
+                
+                <input type="password" id="api-token" class="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center font-mono text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="TOKEN API">
+                <button onclick="autenticar()" class="w-full bg-emerald-900 hover:bg-emerald-800 text-white font-bold py-3.5 rounded-2xl uppercase tracking-wider text-sm shadow-lg transition-all mt-4">Entrar no Sistema</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAIS DE FERIADOS -->
+    <div id="modal-feriados" class="fixed inset-0 z-[60] hidden flex items-center justify-center bg-black/40 backdrop-blur-sm">
+        <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div class="p-6 border-b flex justify-between items-center bg-slate-50">
+                <div>
+                    <h3 class="font-black text-slate-900 uppercase tracking-tight text-lg">Gestão de Feriados</h3>
+                    <p class="text-[10px] text-slate-500 font-bold uppercase tracking-wide">Configure as datas de HE 100%</p>
+                </div>
+                <button onclick="fecharFeriados()" class="text-slate-400 hover:text-slate-600"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto custom-scrollbar flex-1">
+                <div class="flex justify-between items-center mb-6">
+                    <span class="text-[10px] font-black uppercase text-slate-400 tracking-widest">Calendário de Folgas</span>
+                    <button onclick="abrirAddFeriado()" class="bg-emerald-600 text-white px-5 py-2 rounded-xl text-[10px] font-black uppercase hover:bg-emerald-700 transition-all shadow-md">
+                        <i class="fas fa-plus mr-2"></i>Novo Feriado
+                    </button>
+                </div>
+                <div id="lista-feriados-render" class="space-y-3"></div>
+            </div>
+            <div class="p-4 border-t bg-slate-50 flex justify-end">
+                <button onclick="fecharFeriados()" class="bg-slate-900 text-white px-8 py-2.5 rounded-2xl text-xs font-bold uppercase">Fechar</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-add-feriado" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+        <div class="flex gap-4 items-stretch justify-center w-full max-w-2xl">
+            <div class="bg-white w-96 rounded-3xl shadow-2xl border border-slate-200 overflow-hidden shrink-0 flex flex-col justify-between">
+                <div>
+                    <div class="p-6 border-b bg-emerald-50"><h3 id="titulo-modal-feriado" class="font-black text-emerald-900 uppercase text-sm">Novo Feriado</h3></div>
+                    <div class="p-6 space-y-4">
+                        <div class="relative">
+                            <label class="text-[10px] font-black text-slate-400 uppercase block mb-1">Data do Feriado</label>
+                            <input type="date" id="new-feriado-date" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium text-slate-700">
+                        </div>
+                        <div class="relative">
+                            <label class="text-[10px] font-black text-slate-400 uppercase block mb-1">Descrição</label>
+                            <input type="text" id="new-feriado-desc" placeholder="Ex: Feriado Municipal" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium text-slate-700">
+                        </div>
+                        <!-- NOVO CAMPO: TIPO DE FERIADO -->
+                        <div class="relative">
+                            <label class="text-[10px] font-black text-slate-400 uppercase block mb-1">Tipo de Feriado</label>
+                            <select id="new-feriado-tipo" class="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-medium text-slate-700">
+                                <option value="Municipal">Municipal</option>
+                                <option value="Nacional">Nacional</option>
+                            </select>
+                        </div>
+                        <button onclick="abrirSelecaoObras()" class="w-full py-3 border-2 border-dashed border-slate-200 rounded-2xl text-slate-500 font-bold text-xs hover:border-emerald-500 hover:text-emerald-600 transition-all flex items-center justify-center gap-2">
+                            <i class="fas fa-building"></i> Atribuir Obras (<span id="count-obras-sel">Todas</span>)
+                        </button>
+                    </div>
+                </div>
+                <div class="p-4 bg-slate-50 flex gap-2 border-t">
+                    <button onclick="fecharAddFeriado()" class="flex-1 py-3 text-xs font-bold uppercase text-slate-500 hover:bg-slate-100 rounded-xl">Cancelar</button>
+                    <button onclick="salvarNovoFeriado()" class="flex-1 py-3 text-xs font-bold uppercase bg-emerald-600 text-white rounded-xl shadow-lg hover:bg-emerald-700">Salvar</button>
+                </div>
+            </div>
+
+            <div id="modal-sel-obras" class="bg-white w-96 rounded-3xl shadow-2xl border border-slate-200 hidden flex flex-col shrink-0 justify-between overflow-hidden">
+                <div>
+                    <div class="p-6 border-b bg-emerald-50 flex justify-between items-center"><h3 class="font-black text-emerald-900 uppercase text-sm">Atribuir Obras</h3></div>
+                    <div class="px-6 py-3 bg-slate-50 border-b border-slate-100">
+                        <div class="relative">
+                            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-[10px]"></i>
+                            <input type="text" id="busca-obra-modal" onkeyup="renderObrasModalList()" placeholder="Pesquisar obra..." class="w-full pl-8 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-[11px] font-medium outline-none focus:ring-2 focus:ring-emerald-500">
+                        </div>
+                    </div>
+                    <div id="lista-obras-checks" class="flex-1 overflow-y-auto px-6 py-4 space-y-1 custom-scrollbar max-h-[300px]"></div>
+                </div>
+                <div class="p-4 bg-slate-50 border-t flex gap-2">
+                    <button onclick="fecharSelecaoObras()" class="flex-1 py-3 bg-emerald-600 text-white text-xs font-bold uppercase rounded-xl">Confirmar</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- HEADER -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-[1400px] mx-auto px-4 sm:px-6 py-4 flex flex-col md:flex-row justify-between items-center gap-4">
+            <div class="flex items-center gap-3">
+                <img src="https://media.licdn.com/dms/image/v2/C4E1BAQEz2b3JzU1yXg/company-background_10000/company-background_10000/0/1584110762080/pacopedra_obras_de_infraestrutura_cover?e=2147483647&v=beta&t=swVZCqY1quMXcVjRJpTyMsnuUBe2NuY-0XWGRkpMRe0" alt="Logo Pacopedra" class="h-11 w-auto object-contain">
+                <h1 class="font-extrabold text-slate-900 text-lg">Controle de Horas</h1>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="relative">
+                    <i class="fas fa-search absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input type="text" id="busca-nome" onkeyup="filtrarVisualizacao()" placeholder="Pesquisar..." class="pl-10 pr-4 py-2 bg-slate-50 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-emerald-500 outline-none w-96">
+                </div>
+                <button onclick="baixarExcel()" class="bg-emerald-800 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold text-xs uppercase flex items-center gap-2">
+                    <i class="fas fa-file-excel"></i> Planilha
+                </button>
+                <button onclick="sair()" class="w-10 h-10 rounded-xl bg-slate-100 hover:text-red-600 text-slate-500 transition-colors">
+                    <i class="fas fa-power-off"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="max-w-[1400px] mx-auto px-4 sm:px-6 py-6 flex-1 w-full flex flex-col gap-6">
+        <!-- KPI CARDS -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center text-xl"><i class="fas fa-users"></i></div>
+                <div><span class="text-xs font-semibold text-slate-400 uppercase">Colaboradores</span><h3 id="kpi-total-func" class="text-2xl font-black text-slate-800">0</h3></div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl"><i class="fas fa-clock"></i></div>
+                <div><span class="text-xs font-semibold text-slate-400 uppercase">Horas Totais</span><h3 id="kpi-total-horas" class="text-2xl font-black text-slate-800">0h</h3></div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl"><i class="fas fa-bolt"></i></div>
+                <div><span class="text-xs font-semibold text-slate-400 uppercase">Extras Totais</span><h3 id="kpi-total-extras" class="text-2xl font-black text-rose-600">0h</h3></div>
+            </div>
+            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex items-center gap-4">
+                <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl"><i class="fas fa-calendar-alt"></i></div>
+                <div><span class="text-xs font-semibold text-slate-400 uppercase">Lançamentos</span><h3 id="kpi-total-dias" class="text-2xl font-black text-slate-800">0</h3></div>
+            </div>
+        </div>
+
+        <!-- FILTERS -->
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-4">
+            <div class="flex flex-wrap items-center gap-3">
+                <div class="flex items-center gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+                    <span class="text-slate-400 text-[10px] font-black uppercase px-1">De</span>
+                    <input type="date" id="filtro-inicio" class="w-20 text-xs font-bold bg-transparent outline-none text-slate-700">
+                    <span class="text-slate-400 text-[10px] font-black uppercase px-1">Até</span>
+                    <input type="date" id="filtro-fim" class="text-xs font-bold bg-transparent outline-none text-slate-700">
+                </div>
+                <button onclick="buscarDados()" class="bg-slate-900 text-white px-5 py-2 rounded-xl text-xs font-bold uppercase flex items-center gap-2 hover:bg-slate-800 transition-all shadow-md">
+                    <i class="fas fa-sync-alt"></i> Atualizar Relatório
+                </button>
+                <button onclick="abrirFeriados()" class="bg-white border border-slate-200 text-slate-600 px-5 py-2 rounded-xl text-xs font-bold uppercase flex items-center gap-2 hover:bg-slate-50 transition-all">
+                    <i class="fas fa-calendar-check text-emerald-600"></i> Gerenciar Feriados
+                </button>
+            </div>
+            <button onclick="abrirNovaGuiaBruto()" class="bg-blue-600 text-white px-5 py-2 rounded-xl text-xs font-bold uppercase flex items-center gap-2 hover:bg-blue-700 shadow-lg transition-all">
+                <i class="fas fa-table"></i> Visualizar Dados Brutos (Nova Guia)
+            </button>
+        </div>
+
+        <!-- SUMMARY TABLE -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div id="status-bar" class="hidden bg-emerald-50 border-b border-emerald-100 px-6 py-2.5 text-[10px] font-bold text-emerald-800 flex justify-between uppercase tracking-widest">
+                <span>Processando Obras em Paralelo...</span>
+                <span id="contador-progresso">0</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="text-[11px] font-bold uppercase text-slate-400 tracking-wider border-b bg-slate-50/50">
+                            <th class="px-8 py-5">Colaborador / Função</th>
+                            <th class="px-6 py-5 text-center">Registros Válidos</th>
+                            <th class="px-6 py-5 text-center text-[13px]">Total HH:MM</th>
+                            <th class="px-6 py-5 text-center text-[13px]">HT Total (Dec)</th>
+                            <th class="px-6 py-5 text-center text-[13px] text-rose-600 bg-rose-50/30">HE Total (Dec)</th>
+                        </tr>
+                    </thead>
+                    <tbody id="corpo-resumo" class="text-sm divide-y divide-slate-100"></tbody>
+                </table>
+            </div>
+            <div id="loading-state" class="hidden py-24 text-center">
+                <div class="loader mx-auto mb-4"></div>
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-widest">Aguardando Resposta da API...</p>
+            </div>
+            <div id="empty-state" class="py-24 text-center text-slate-400">
+                <p class="text-xs font-bold uppercase">Nenhum dado encontrado para este período</p>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        const API_BASE = "https://apiexterna.diariodeobra.app/v1";
+        let dadosBrutosGlobal = []; 
+        let resumoGlobal = [];
+        let obrasNomesList = [];
+        let obrasSelFeriado = [];
+        let winBruto = null;
+        let feriadosCustom = JSON.parse(localStorage.getItem('pacopedra_feriados')) || [];
+        let editFeriadoIndex = -1;
+
+        const FERIADOS_NACIONAIS = [
+            { date: '01-01', desc: 'Confraternização Universal' },
+            { date: '04-21', desc: 'Tiradentes' },
+            { date: '05-01', desc: 'Dia do Trabalho' },
+            { date: '09-07', desc: 'Independência do Brasil' },
+            { date: '10-12', desc: 'Nossa Sra. Aparecida' },
+            { date: '11-02', desc: 'Finados' },
+            { date: '11-15', desc: 'Proclamação da República' },
+            { date: '11-20', desc: 'Consciência Negra' },
+            { date: '12-25', desc: 'Natal' }
+        ];
+
+        window.onload = () => {
+            const hoje = new Date();
+            document.getElementById('filtro-fim').value = hoje.toISOString().split('T')[0];
+            const primeiro = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+            document.getElementById('filtro-inicio').value = primeiro.toISOString().split('T')[0];
+            if(sessionStorage.getItem('pacopedra_token')) {
+                document.getElementById('login-overlay').style.display = 'none';
+                buscarDados();
+            }
+        };
+
+        async function autenticar() {
+            const t = document.getElementById('api-token').value;
+            const errorMsg = document.getElementById('login-error-msg');
+            
+            errorMsg.classList.add('hidden');
+            errorMsg.classList.remove('shake-me');
+
+            if(!t) {
+                errorMsg.innerText = "Insira o token para entrar";
+                errorMsg.classList.remove('hidden');
+                void errorMsg.offsetWidth; 
+                errorMsg.classList.add('shake-me');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${API_BASE}/empresa`, { headers: { 'token': t } });
+                if(res.ok) {
+                    sessionStorage.setItem('pacopedra_token', t);
+                    document.getElementById('login-overlay').style.display = 'none';
+                    buscarDados();
+                } else {
+                    errorMsg.innerText = "Token Inválido";
+                    errorMsg.classList.remove('hidden');
+                    void errorMsg.offsetWidth;
+                    errorMsg.classList.add('shake-me');
+                }
+            } catch(e) { 
+                errorMsg.innerText = "Erro de conexão";
+                errorMsg.classList.remove('hidden');
+                void errorMsg.offsetWidth;
+                errorMsg.classList.add('shake-me');
+            }
+        }
+
+        function sair() { sessionStorage.removeItem('pacopedra_token'); location.reload(); }
+
+        function timeToDecimal(t) {
+            if(!t || !t.includes(':')) return 0;
+            const [h, m] = t.split(':').map(Number);
+            return parseFloat((h + (m / 60)).toFixed(2));
+        }
+
+        function decimalToTime(dec) {
+            const h = Math.floor(dec);
+            const m = Math.round((dec - h) * 60);
+            return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;
+        }
+
+        function formatarParaISO(dataString) {
+            if (!dataString) return "0000-00-00";
+            if (dataString.includes('-')) return dataString.split('T')[0];
+            if (dataString.includes('/')) {
+                const [d, m, y] = dataString.split('/');
+                return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+            }
+            return dataString;
+        }
+
+        function getFeriadosMoveis(ano) {
+            const f = Math.floor, G = ano % 19, C = f(ano / 100), H = (C - f(C / 4) - f((8 * C + 13) / 25) + 19 * G + 15) % 30, I = H - f(H / 28) * (1 - f(28 / (H + 1)) * f((21 - G) / 11)), J = (ano + f(ano / 4) + I + 2 - C + f(C / 4)) % 7, L = I - J, mesP = 3 + f((L + 40) / 44), diaP = L + 28 - 31 * f(mesP / 4);
+            const pascoa = new Date(ano, mesP - 1, diaP);
+            const carnaval = new Date(pascoa); carnaval.setDate(pascoa.getDate() - 47);
+            const sextaSanta = new Date(pascoa); sextaSanta.setDate(pascoa.getDate() - 2);
+            const corpus = new Date(pascoa); corpus.setDate(pascoa.getDate() + 60);
+            const fmt = (d) => `${(d.getMonth() + 1).toString().padStart(2, '0')}-${d.getDate().toString().padStart(2, '0')}`;
+            return [{ date: fmt(carnaval), desc: 'Carnaval' }, { date: fmt(sextaSanta), desc: 'Sexta-feira Santa' }, { date: fmt(corpus), desc: 'Corpus Christi' }];
+        }
+
+        // ALTERAÇÃO 1: SUPORTE A MÚLTIPLOS FERIADOS NO MESMO DIA
+        function getTipoDia(dataISO, obraNome) {
+            const partes = dataISO.split('-');
+            const ano = parseInt(partes[0]);
+            const mesDia = `${partes[1]}-${partes[2]}`;
+            
+            let descs = [];
+            let isFeriado = false;
+
+            const fn = FERIADOS_NACIONAIS.find(f => f.date === mesDia);
+            if (fn) { isFeriado = true; descs.push(fn.desc); }
+
+            const fm = getFeriadosMoveis(ano).find(f => f.date === mesDia);
+            if (fm) { isFeriado = true; descs.push(fm.desc); }
+
+            const fcs = feriadosCustom.filter(f => f.date === dataISO && (f.obras.length === 0 || f.obras.includes(obraNome)));
+            if (fcs.length > 0) {
+                isFeriado = true;
+                fcs.forEach(fc => descs.push(fc.desc));
+            }
+
+            if (isFeriado) return { tipo: 'FERIADO', desc: descs.join(', ') };
+
+            const dataObj = new Date(ano, partes[1] - 1, partes[2], 12, 0, 0);
+            if (dataObj.getDay() === 0) return { tipo: 'DOMINGO', desc: '' };
+            
+            return { tipo: 'DIA ÚTIL', desc: '' }; 
+        }
+
+        function abrirFeriados() { 
+            document.body.classList.add('overflow-hidden');
+            document.getElementById('modal-feriados').classList.remove('hidden'); 
+            renderFeriadosList(); 
+        }
+        function fecharFeriados() { 
+            document.body.classList.remove('overflow-hidden');
+            document.getElementById('modal-feriados').classList.add('hidden'); 
+        }
+
+        function abrirAddFeriado() { 
+            editFeriadoIndex = -1;
+            document.getElementById('titulo-modal-feriado').innerText = "Novo Feriado";
+            document.getElementById('new-feriado-date').value = "";
+            document.getElementById('new-feriado-desc').value = "";
+            document.getElementById('new-feriado-tipo').value = "Municipal"; // Default
+            obrasSelFeriado = [];
+            document.getElementById('count-obras-sel').innerText = 'Todas';
+            document.getElementById('modal-add-feriado').classList.remove('hidden'); 
+        }
+
+        function editarFeriado(idx) {
+            editFeriadoIndex = idx;
+            const f = feriadosCustom[idx];
+            document.getElementById('titulo-modal-feriado').innerText = "Editar Feriado";
+            document.getElementById('new-feriado-date').value = f.date;
+            document.getElementById('new-feriado-desc').value = f.desc;
+            document.getElementById('new-feriado-tipo').value = f.tipo || "Municipal";
+            obrasSelFeriado = [...(f.obras || [])];
+            document.getElementById('count-obras-sel').innerText = obrasSelFeriado.length || 'Todas';
+            document.getElementById('modal-add-feriado').classList.remove('hidden');
+        }
+
+        function fecharAddFeriado() { 
+            document.getElementById('modal-add-feriado').classList.add('hidden'); 
+        }
+        function abrirSelecaoObras() { 
+            document.getElementById('busca-obra-modal').value = '';
+            document.getElementById('modal-sel-obras').classList.remove('hidden'); 
+            renderObrasModalList(); 
+        }
+        function fecharSelecaoObras() { 
+            document.getElementById('modal-sel-obras').classList.add('hidden'); 
+        }
+        
+        // ALTERAÇÃO 2 E 3: FERIADOS MANUAIS NO TOPO E EXIBIÇÃO DO TIPO
+        function renderFeriadosList() {
+            const container = document.getElementById('lista-feriados-render');
+            let html = '';
+            
+            // PRIMEIRO: Feriados Customizados (Manuais)
+            feriadosCustom.forEach((f, idx) => {
+                html += `
+                <div class="flex items-center justify-between p-4 bg-white rounded-2xl border border-slate-200">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 bg-blue-500 text-white rounded-lg flex items-center justify-center text-xs"><i class="fas fa-calendar-day"></i></div>
+                        <div>
+                            <span class="text-[11px] font-black text-slate-800">${f.date.split('-').reverse().join('/')}</span>
+                            <p class="text-[9px] text-slate-400 font-bold uppercase">${f.desc}</p>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="flex gap-1">
+                            <button onclick="editarFeriado(${idx})" class="w-8 h-8 text-emerald-600 hover:bg-emerald-50 rounded-lg"><i class="fas fa-edit text-[10px]"></i></button>
+                            <button onclick="removerFeriado(${idx})" class="w-8 h-8 text-rose-500 hover:bg-rose-50 rounded-lg"><i class="fas fa-trash-alt text-[10px]"></i></button>
+                        </div>
+                        <!-- ETIQUETA DO TIPO AO LADO DIREITO DA LIXEIRA -->
+                        <span class="text-[8px] font-black uppercase bg-slate-100 text-slate-500 px-2 py-1 rounded-md border border-slate-200">${f.tipo || 'Municipal'}</span>
+                    </div>
+                </div>`;
+            });
+
+            // DEPOIS: Feriados Nacionais
+            FERIADOS_NACIONAIS.forEach(f => {
+                html += `
+                <div class="flex items-center justify-between p-4 bg-emerald-50 rounded-2xl border border-emerald-100">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 bg-emerald-600 text-white rounded-lg flex items-center justify-center text-xs"><i class="fas fa-flag"></i></div>
+                        <div>
+                            <span class="text-[11px] font-black text-emerald-900">${f.date.split('-').reverse().join('/')}</span>
+                            <p class="text-[9px] text-emerald-600 font-black uppercase">${f.desc}</p>
+                        </div>
+                    </div>
+                    <div class="text-[8px] font-black uppercase bg-emerald-600 text-white px-2 py-1 rounded-md">Nacional</div>
+                </div>`;
+            });
+
+            container.innerHTML = html;
+        }
+
+        function salvarNovoFeriado() {
+            const d = document.getElementById('new-feriado-date').value;
+            const s = document.getElementById('new-feriado-desc').value;
+            const t = document.getElementById('new-feriado-tipo').value;
+            if(!d || !s) return;
+
+            const novoFeriado = { date: d, desc: s, tipo: t, obras: [...obrasSelFeriado] };
+            if(editFeriadoIndex > -1) feriadosCustom[editFeriadoIndex] = novoFeriado;
+            else feriadosCustom.push(novoFeriado);
+
+            localStorage.setItem('pacopedra_feriados', JSON.stringify(feriadosCustom));
+            obrasSelFeriado = []; 
+            document.getElementById('count-obras-sel').innerText = 'Todas';
+            fecharAddFeriado(); renderFeriadosList();
+        }
+
+        function removerFeriado(idx) {
+            feriadosCustom.splice(idx, 1);
+            localStorage.setItem('pacopedra_feriados', JSON.stringify(feriadosCustom));
+            renderFeriadosList();
+        }
+
+        function renderObrasModalList() {
+            const busca = document.getElementById('busca-obra-modal').value.toUpperCase();
+            const container = document.getElementById('lista-obras-checks');
+            let obrasFiltradas = obrasNomesList.filter(nome => nome.includes(busca));
+            obrasFiltradas.sort((a, b) => {
+                const aSel = obrasSelFeriado.includes(a);
+                const bSel = obrasSelFeriado.includes(b);
+                if (aSel && !bSel) return -1;
+                if (!aSel && bSel) return 1;
+                return a.localeCompare(b);
+            });
+            container.innerHTML = obrasFiltradas.map(nome => `
+                <label class="flex items-center gap-3 p-2.5 hover:bg-slate-50 cursor-pointer rounded-xl ${obrasSelFeriado.includes(nome) ? 'bg-emerald-50/50' : ''}">
+                    <input type="checkbox" onchange="toggleObraFeriado('${nome}')" ${obrasSelFeriado.includes(nome)?'checked':''} class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"> 
+                    <span class="text-[11px] font-bold uppercase ${obrasSelFeriado.includes(nome) ? 'text-emerald-700' : 'text-slate-600'}">${nome}</span>
+                </label>
+            `).join('');
+        }
+
+        function toggleObraFeriado(n) {
+            if(obrasSelFeriado.includes(n)) obrasSelFeriado = obrasSelFeriado.filter(x=>x!==n);
+            else obrasSelFeriado.push(n);
+            document.getElementById('count-obras-sel').innerText = obrasSelFeriado.length || 'Todas';
+            renderObrasModalList();
+        }
+
+        async function buscarDados() {
+            const token = sessionStorage.getItem('pacopedra_token');
+            const dIni = document.getElementById('filtro-inicio').value;
+            const dFim = document.getElementById('filtro-fim').value;
+            if(!token) return;
+            document.getElementById('loading-state').classList.remove('hidden');
+            document.getElementById('status-bar').classList.remove('hidden');
+            document.getElementById('empty-state').classList.add('hidden');
+            document.getElementById('corpo-resumo').innerHTML = '';
+            let lidos = 0;
+            let tempBrutos = [];
+            try {
+                const resObras = await fetch(`${API_BASE}/obras`, { headers: { 'token': token } });
+                const obras = await resObras.json();
+                obrasNomesList = obras.map(o => o.nome.trim().toUpperCase()).sort();
+                const obrasPromises = obras.map(async (obra) => {
+                    const resRel = await fetch(`${API_BASE}/obras/${obra._id}/relatorios?dataInicio=${dIni}&dataFim=${dFim}&limite=3000`, { headers: { 'token': token } });
+                    const relatorios = await resRel.json();
+                    if(Array.isArray(relatorios)) {
+                        for (let i = 0; i < relatorios.length; i += 25) {
+                            const chunk = relatorios.slice(i, i + 25);
+                            const detalhesPromessas = chunk.map(r => 
+                                fetch(`${API_BASE}/obras/${obra._id}/relatorios/${r._id}`, { headers: { 'token': token } })
+                                .then(res => res.json())
+                                .then(det => {
+                                    lidos++;
+                                    document.getElementById('contador-progresso').innerText = `Relatórios Processados: ${lidos}`;
+                                    if(det.maoDeObra?.personalizada) {
+                                        det.maoDeObra.personalizada.forEach(colab => {
+                                            const ht = timeToDecimal(colab.horasTrabalhadas);
+                                            if (ht <= 0) return;
+                                            const dataNormalizada = formatarParaISO(det.data);
+                                            const obraNome = (obra.nome || "INDETERMINADA").trim().toUpperCase();
+                                            const metadataDia = getTipoDia(dataNormalizada, obraNome);
+                                            
+                                            let hn = 0, he50 = 0, he100 = 0;
+                                            if (metadataDia.tipo === 'DIA ÚTIL') {
+                                                hn = Math.min(ht, 8.8);
+                                                he50 = Math.max(0, ht - 8.8);
+                                            } else {
+                                                he100 = ht;
+                                            }
+
+                                            tempBrutos.push({
+                                                data: dataNormalizada,
+                                                nome: (colab.nome || "SEM NOME").trim().toUpperCase(),
+                                                funcao: (colab.funcao || 'GERAL').trim().toUpperCase(),
+                                                entrada: colab.horaInicio || colab.entrada1 || '--:--',
+                                                saida: colab.horaFim || colab.saida1 || '--:--',
+                                                ht: ht,
+                                                hn: hn,
+                                                he50: he50,
+                                                he100: he100,
+                                                tipo: metadataDia.tipo,
+                                                descFeriado: metadataDia.desc,
+                                                obra: obraNome
+                                            });
+                                        });
+                                    }
+                                })
+                            );
+                            await Promise.all(detalhesPromessas);
+                        }
+                    }
+                });
+                await Promise.all(obrasPromises);
+                dadosBrutosGlobal = tempBrutos.sort((a, b) => {
+                    const compNome = a.nome.localeCompare(b.nome);
+                    if (compNome !== 0) return compNome;
+                    return new Date(a.data).getTime() - new Date(b.data).getTime();
+                });
+                processarResumo();
+                renderizarResumo();
+                atualizarKPIs();
+                
+                if(winBruto && !winBruto.closed) abrirNovaGuiaBruto();
+                
+            } catch (e) { console.error(e); }
+            finally {
+                document.getElementById('loading-state').classList.add('hidden');
+                document.getElementById('status-bar').classList.add('hidden');
+                if(dadosBrutosGlobal.length === 0) document.getElementById('empty-state').classList.remove('hidden');
+            }
+        }
+
+        function processarResumo() {
+            const map = {};
+            dadosBrutosGlobal.forEach(d => {
+                if(!map[d.nome]) map[d.nome] = { nome: d.nome, funcao: d.funcao, totalHT: 0, totalHE: 0, dias: 0 };
+                let item = map[d.nome];
+                item.totalHT += d.ht;
+                item.totalHE += (d.he50 + d.he100);
+                item.dias += 1;
+            });
+            resumoGlobal = Object.values(map);
+        }
+
+        function renderizarResumo() {
+            const corpo = document.getElementById('corpo-resumo');
+            corpo.innerHTML = resumoGlobal.map(f => `
+                <tr class="hover:bg-slate-50 transition-colors">
+                    <td class="px-8 py-5">
+                        <div class="flex flex-col">
+                            <span class="font-bold text-slate-800 tracking-tight text-[13px]">${f.nome}</span>
+                            <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">${f.funcao}</span>
+                        </div>
+                    </td>
+                    <td class="px-6 py-5 text-center text-[13px] font-medium text-slate-500">${f.dias} registros</td>
+                    <td class="px-6 py-5 text-center text-[13px] font-bold text-slate-600">${decimalToTime(f.totalHT)}</td>
+                    <td class="px-6 py-5 text-center text-[13px] font-bold text-emerald-700">${f.totalHT.toFixed(2)}</td>
+                    <td class="px-6 py-5 text-center text-[13px] font-bold text-rose-600 bg-rose-50/20">${f.totalHE > 0 ? f.totalHE.toFixed(2) : '-'}</td>
+                </tr>
+            `).join('');
+        }
+
+        function abrirNovaGuiaBruto() {
+            if (dadosBrutosGlobal.length === 0) return alert("Não há dados.");
+            winBruto = window.open('', 'PacopedraDadosBrutos');
+            const dIni = document.getElementById('filtro-inicio').value.split('-').reverse().join('/');
+            const dFim = document.getElementById('filtro-fim').value.split('-').reverse().join('/');
+            
+            const sHT = dadosBrutosGlobal.reduce((a, b) => a + b.ht, 0).toFixed(2);
+            const sHN = dadosBrutosGlobal.reduce((a, b) => a + b.hn, 0).toFixed(2);
+            const sHE50 = dadosBrutosGlobal.reduce((a, b) => a + b.he50, 0).toFixed(2);
+            const sHE100 = dadosBrutosGlobal.reduce((a, b) => a + b.he100, 0).toFixed(2);
+
+            let html = `<html><head><title>Brutos RH - Pacopedra</title><script src="https://cdn.tailwindcss.com"><\/script>
+                <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+                <style>body{font-family:'Inter',sans-serif;}</style>
+                </head>
+                <body class="p-10 bg-gray-50">
+                    <div class="max-w-[1600px] mx-auto bg-white p-8 rounded-3xl shadow-2xl border border-gray-100">
+                        <div class="flex justify-between items-end mb-6">
+                            <h1 class="text-2xl font-black uppercase">Relatório de Dados Brutos: ${dIni} a ${dFim}</h1>
+                        </div>
+                        
+                        <div class="w-full h-1 bg-black mb-6"></div>
+
+                        <div class="grid grid-cols-4 gap-4 mb-8">
+                            <div class="bg-blue-50 border border-blue-100 p-4 rounded-2xl">
+                                <span class="text-[10px] font-black text-blue-400 uppercase">Horas Totais Acumuladas</span>
+                                <h2 class="text-xl font-black text-blue-700">${sHT}h</h2>
+                            </div>
+                            <div class="bg-emerald-50 border border-emerald-100 p-4 rounded-2xl">
+                                <span class="text-[10px] font-black text-emerald-400 uppercase">Horas Normais (HN)</span>
+                                <h2 class="text-xl font-black text-emerald-700">${sHN}h</h2>
+                            </div>
+                            <div class="bg-rose-50 border border-rose-100 p-4 rounded-2xl">
+                                <span class="text-[10px] font-black text-rose-400 uppercase">Extras 50%</span>
+                                <h2 class="text-xl font-black text-rose-700">${sHE50}h</h2>
+                            </div>
+                            <div class="bg-amber-50 border border-amber-100 p-4 rounded-2xl">
+                                <span class="text-[10px] font-black text-amber-400 uppercase">Extras 100%</span>
+                                <h2 class="text-xl font-black text-amber-700">${sHE100}h</h2>
+                            </div>
+                        </div>
+
+                        <table class="w-full text-[12px] border-collapse">
+                            <thead>
+                                <tr class="bg-gray-100 uppercase font-bold text-gray-500 leading-tight">
+                                    <th class="border border-gray-200 p-3 text-left">Nome do<br>Colaborador</th>
+                                    <th class="border border-gray-200 p-3 text-center">Data do<br>Registro</th>
+                                    <th class="border border-gray-200 p-3 text-center">Horário<br>Entrada</th>
+                                    <th class="border border-gray-200 p-3 text-center">Horário<br>Saída</th>
+                                    <th class="border border-gray-200 p-3 text-center bg-blue-50">Horas Normais<br>(Máx. 8.80h)</th>
+                                    <th class="border border-gray-200 p-3 text-center text-rose-600 bg-rose-50">Horas Extras<br>(Adic. 50%)</th>
+                                    <th class="border border-gray-200 p-3 text-center text-red-600 bg-red-50">Horas Extras<br>(Adic. 100%)</th>
+                                    <th class="border border-gray-200 p-3 text-center font-black">Horas Totais<br></th>
+                                    <th class="border border-gray-200 p-3 text-center">Classificação<br>do Dia</th>
+                                    <th class="border border-gray-200 p-3 text-left">Obra / Local</th>
+                                </tr>
+                            </thead>
+                            <tbody>`;
+            
+            dadosBrutosGlobal.forEach(d => {
+                const tipoTexto = d.descFeriado ? `${d.tipo} (${d.descFeriado})` : d.tipo;
+                html += `<tr class="hover:bg-gray-50">
+                    <td class="border border-gray-100 p-3 font-bold text-gray-800">${d.nome}</td>
+                    <td class="border border-gray-100 p-3 text-center">${d.data.split('-').reverse().join('/')}</td>
+                    <td class="border border-gray-100 p-3 text-center">${d.entrada}</td>
+                    <td class="border border-gray-100 p-3 text-center">${d.saida}</td>
+                    <td class="border border-gray-100 p-3 text-center font-bold text-blue-700">${d.hn > 0 ? d.hn.toFixed(2) : '-'}</td>
+                    <td class="border border-gray-100 p-3 text-center font-bold text-rose-600">${d.he50 > 0 ? d.he50.toFixed(2) : '-'}</td>
+                    <td class="border border-gray-100 p-3 text-center font-bold text-red-600">${d.he100 > 0 ? d.he100.toFixed(2) : '-'}</td>
+                    <td class="border border-gray-100 p-3 text-center font-black bg-gray-50">${d.ht > 0 ? d.ht.toFixed(2) : '-'}</td>
+                    <td class="border border-gray-100 p-3 text-center text-[10px] font-black uppercase ${d.tipo !== 'DIA ÚTIL' ? 'text-orange-600' : 'text-gray-400'}">${tipoTexto}</td>
+                    <td class="border border-gray-100 p-3 text-gray-400 italic">${d.obra}</td>
+                </tr>`;
+            });
+            
+            html += `</tbody></table></div></body></html>`;
+            winBruto.document.open();
+            winBruto.document.write(html); 
+            winBruto.document.close();
+        }
+
+        function atualizarKPIs() {
+            document.getElementById('kpi-total-func').innerText = resumoGlobal.length;
+            document.getElementById('kpi-total-horas').innerText = Math.round(resumoGlobal.reduce((a, b) => a + b.totalHT, 0)) + "h";
+            document.getElementById('kpi-total-extras').innerText = Math.round(resumoGlobal.reduce((a, b) => a + b.totalHE, 0)) + "h";
+            document.getElementById('kpi-total-dias').innerText = dadosBrutosGlobal.length;
+        }
+
+        function filtrarVisualizacao() {
+            const t = document.getElementById('busca-nome').value.toUpperCase();
+            document.querySelectorAll('#corpo-resumo tr').forEach(r => { r.style.display = r.innerText.toUpperCase().includes(t) ? '' : 'none'; });
+        }
+
+        function baixarExcel() {
+            if (dadosBrutosGlobal.length === 0) return alert("Não há dados.");
+            const wb = XLSX.utils.book_new();
+            const dadosPorMes = {};
+
+            dadosBrutosGlobal.forEach(d => {
+                const dataObj = new Date(d.data + 'T12:00:00');
+                const nomeMes = dataObj.toLocaleString('pt-BR', { month: 'long', year: 'numeric' });
+                if (!dadosPorMes[nomeMes]) dadosPorMes[nomeMes] = [];
+                dadosPorMes[nomeMes].push(d);
+            });
+
+            Object.keys(dadosPorMes).forEach(mes => {
+                const dadosMes = dadosPorMes[mes];
+                const obrasUnicas = [...new Set(dadosMes.map(d => d.obra))].sort();
+                const matrizDados = {};
+
+                dadosMes.forEach(d => {
+                    if (!matrizDados[d.nome]) {
+                        matrizDados[d.nome] = { funcao: d.funcao, total: { hn: 0, he50: 0, he100: 0 }, obras: {} };
+                    }
+                    let func = matrizDados[d.nome];
+                    func.total.hn += d.hn;
+                    func.total.he50 += d.he50;
+                    func.total.he100 += d.he100;
+                    if (!func.obras[d.obra]) func.obras[d.obra] = { hn: 0, he50: 0, he100: 0 };
+                    func.obras[d.obra].hn += d.hn;
+                    func.obras[d.obra].he50 += d.he50;
+                    func.obras[d.obra].he100 += d.he100;
+                });
+
+                const tituloRow = ["RELATÓRIO RH PACOPEDRA - " + mes.toUpperCase()];
+                const header1 = ["FUNCIONÁRIO", "FUNÇÃO", "TOTAL ACUMULADO", "", "", ""];
+                obrasUnicas.forEach(obra => { header1.push(obra, "", "", ""); });
+                
+                const header2 = ["", "", "Horas Totais", "Horas Normais", "Horas Extras 50%", "Horas Extras 100%"];
+                obrasUnicas.forEach(() => { header2.push("Horas Totais", "Horas Normais", "Horas Extras 50%", "Horas Extras 100%"); });
+
+                const rowPerc = ["PORCENTAGEM %", "", "", "", "", ""];
+                const rowSoma = ["TOTAL GERAL", "", "", "", "", ""];
+                obrasUnicas.forEach(() => { rowPerc.push("", "", "", ""); rowSoma.push("", "", "", ""); });
+
+                const rows = [tituloRow, header1, header2, rowPerc, rowSoma];
+
+                const nomesOrdenados = Object.keys(matrizDados).sort();
+                nomesOrdenados.forEach((nome, idx) => {
+                    const excelRow = 6 + idx; 
+                    const f = matrizDados[nome];
+                    const formulaTotalAcum = { f: `SUM(D${excelRow}:F${excelRow})`, t: 'n', z: '0.00;-0.00;"-"' };
+                    
+                    const row = [
+                        nome, 
+                        f.funcao, 
+                        formulaTotalAcum, 
+                        { v: f.total.hn || 0, t: 'n', z: '0.00;-0.00;"-"' }, 
+                        { v: f.total.he50 || 0, t: 'n', z: '0.00;-0.00;"-"' }, 
+                        { v: f.total.he100 || 0, t: 'n', z: '0.00;-0.00;"-"' }
+                    ];
+
+                    obrasUnicas.forEach((obra, oIdx) => {
+                        const dObra = f.obras[obra];
+                        const colHN = XLSX.utils.encode_col(7 + (oIdx * 4));
+                        const colHE50 = XLSX.utils.encode_col(8 + (oIdx * 4));
+                        const colHE100 = XLSX.utils.encode_col(9 + (oIdx * 4));
+                        const formulaTotalObra = { f: `SUM(${colHN}${excelRow}:${colHE100}${excelRow})`, t: 'n', z: '0.00;-0.00;"-"' };
+                        row.push(
+                            formulaTotalObra, 
+                            { v: dObra ? dObra.hn : 0, t: 'n', z: '0.00;-0.00;"-"' }, 
+                            { v: dObra ? dObra.he50 : 0, t: 'n', z: '0.00;-0.00;"-"' }, 
+                            { v: dObra ? dObra.he100 : 0, t: 'n', z: '0.00;-0.00;"-"' }
+                        );
+                    });
+                    rows.push(row);
+                });
+
+                const ws = XLSX.utils.aoa_to_sheet(rows);
+                const lastRow = rows.length;
+                const totalCols = 2 + 4 + (obrasUnicas.length * 4);
+
+                for (let c = 2; c < totalCols; c++) {
+                    const colLet = XLSX.utils.encode_col(c);
+                    const refPerc = XLSX.utils.encode_cell({ r: 3, c: c });
+                    const refSoma = XLSX.utils.encode_cell({ r: 4, c: c });
+                    
+                    ws[refSoma] = { f: `SUM(${colLet}6:${colLet}${lastRow})`, t: 'n', z: '0.00;-0.00;"-"' };
+                    
+                    let colBaseIdx = c < 6 ? 2 : 6 + Math.floor((c - 6) / 4) * 4;
+                    const colBaseLet = XLSX.utils.encode_col(colBaseIdx);
+                    ws[refPerc] = { f: `IF(${colBaseLet}5=0,0,${colLet}5/${colBaseLet}5)`, t: 'n', z: '0.00%' };
+                }
+
+                const range = XLSX.utils.decode_range(ws['!ref']);
+                for (let R = range.s.r; R <= range.e.r; ++R) {
+                    for (let C = range.s.c; C <= range.e.c; ++C) {
+                        const cell = ws[XLSX.utils.encode_cell({ c: C, r: R })];
+                        if (!cell) continue;
+                        
+                        cell.s = {
+                            font: { name: "Arial", sz: 9 },
+                            alignment: { vertical: "center", horizontal: C > 1 ? "center" : "left", wrapText: true },
+                            border: {
+                                top: { style: "thin", color: { rgb: "D3D3D3" } }, bottom: { style: "thin", color: { rgb: "D3D3D3" } },
+                                left: { style: "thin", color: { rgb: "D3D3D3" } }, right: { style: "thin", color: { rgb: "D3D3D3" } }
+                            }
+                        };
+
+                        if (R >= 5) {
+                            if (R % 2 !== 0) cell.s.fill = { fgColor: { rgb: "F2F2F2" } };
+                            else cell.s.fill = { fgColor: { rgb: "FFFFFF" } };
+                        }
+
+                        if (C === 2 || (C >= 6 && (C - 6) % 4 === 0)) {
+                            cell.s.border.left = { style: "medium", color: { rgb: "000000" } };
+                        }
+
+                        if (R === 0) {
+                            cell.s.font = { bold: true, sz: 12 };
+                            cell.s.alignment = { horizontal: "left" };
+                            cell.s.border = {};
+                        }
+
+                        if (R === 3 || R === 4) {
+                            cell.s.font.bold = true;
+                            cell.s.fill = { fgColor: { rgb: R === 4 ? "E2EFDA" : "FCE4D6" } };
+                        }
+                        if (R === 1 || R === 2) {
+                            cell.s.fill = { fgColor: { rgb: "F2F2F2" } };
+                            cell.s.font.bold = true;
+                        }
+                    }
+                }
+
+                ws["!views"] = [{ state: "frozen", xSplit: 2, ySplit: 5 }];
+                ws['!merges'] = [
+                    { s: { r: 0, c: 0 }, e: { r: 0, c: totalCols - 1 } },
+                    { s: { r: 1, c: 0 }, e: { r: 2, c: 0 } },
+                    { s: { r: 1, c: 1 }, e: { r: 2, c: 1 } },
+                    { s: { r: 1, c: 2 }, e: { r: 1, c: 5 } }
+                ];
+                
+                let colStart = 6;
+                obrasUnicas.forEach(() => {
+                    ws['!merges'].push({ s: { r: 1, c: colStart }, e: { r: 1, c: colStart + 3 } });
+                    colStart += 4;
+                });
+
+                ws['!rows'] = [
+                    { hpt: 25 },
+                    { hpt: 60 },
+                    { hpt: 30 },
+                    { hpt: 20 },
+                    { hpt: 20 }
+                ];
+
+                ws['!cols'] = [ { wch: 40 }, { wch: 30 } ];
+                for (let i = 2; i < totalCols; i++) ws['!cols'].push({ wch: 11 });
+                
+                XLSX.utils.book_append_sheet(wb, ws, mes.substring(0, 31));
+            });
+
+            XLSX.writeFile(wb, `Relatorio_RH_Pacopedra_${new Date().getTime()}.xlsx`);
+        }
+    </script>
+</body>
+</html>
