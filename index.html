@@ -44,7 +44,6 @@
 
     <!-- LOGIN OVERLAY -->
     <div id="login-overlay" class="fixed inset-0 flex items-center justify-center glass-overlay px-4">
-        <!-- CORREÇÃO DA LARGURA: max-w-md fixo -->
         <div class="bg-white rounded-3xl p-8 sm:p-10 w-full max-w-md text-center shadow-2xl border border-slate-100">
             <div class="mb-10">
                 <img src="https://media.licdn.com/dms/image/v2/C4E1BAQEz2b3JzU1yXg/company-background_10000/company-background_10000/0/1584110762080/pacopedra_obras_de_infraestrutura_cover?e=2147483647&v=beta&t=swVZCqY1quMXcVjRJpTyMsnuUBe2NuY-0XWGRkpMRe0" 
@@ -339,26 +338,23 @@
             const ano = parseInt(partes[0]);
             const mesDia = `${partes[1]}-${partes[2]}`;
             
-            let descs = [];
-            let isFeriado = false;
+            let feriadosEncontrados = [];
 
-            const fn = FERIADOS_NACIONAIS.find(f => f.date === mesDia);
-            if (fn) { isFeriado = true; descs.push(fn.desc); }
-
-            const fm = getFeriadosMoveis(ano).find(f => f.date === mesDia);
-            if (fm) { isFeriado = true; descs.push(fm.desc); }
-
-            const fcs = feriadosCustom.filter(f => f.date === dataISO && (f.obras.length === 0 || f.obras.includes(obraNome)));
-            if (fcs.length > 0) {
-                isFeriado = true;
-                fcs.forEach(fc => descs.push(fc.desc));
+            FERIADOS_NACIONAIS.filter(f => f.date === mesDia).forEach(f => feriadosEncontrados.push(f.desc));
+            getFeriadosMoveis(ano).filter(f => f.date === mesDia).forEach(f => feriadosEncontrados.push(f.desc));
+            
+            feriadosCustom.filter(f => {
+                const fMesDia = f.date.split('-').slice(1).join('-');
+                return fMesDia === mesDia && (f.obras.length === 0 || f.obras.includes(obraNome));
+            }).forEach(f => feriadosEncontrados.push(f.desc));
+            
+            if (feriadosEncontrados.length > 0) {
+                const label = feriadosEncontrados.length > 1 ? 'FERIADOS' : 'FERIADO';
+                return { tipo: label, desc: feriadosEncontrados.join(' / ') };
             }
-
-            if (isFeriado) return { tipo: 'FERIADO', desc: descs.join(', ') };
 
             const dataObj = new Date(ano, partes[1] - 1, partes[2], 12, 0, 0);
             if (dataObj.getDay() === 0) return { tipo: 'DOMINGO', desc: '' };
-            
             return { tipo: 'DIA ÚTIL', desc: '' }; 
         }
 
@@ -527,21 +523,30 @@
                                             const dataNormalizada = formatarParaISO(det.data);
                                             const obraNome = (obra.nome || "INDETERMINADA").trim().toUpperCase();
                                             const metadataDia = getTipoDia(dataNormalizada, obraNome);
+                                            
                                             let hn = 0, he50 = 0, he100 = 0;
-                                            if (metadataDia.tipo === 'DIA ÚTIL') {
+                                            if (metadataDia.tipo.includes('FERIADO')) {
+                                                he100 = ht;
+                                            } else if (metadataDia.tipo === 'DOMINGO') {
+                                                he100 = ht;
+                                            } else {
                                                 hn = Math.min(ht, 8.8);
                                                 he50 = Math.max(0, ht - 8.8);
-                                            } else {
-                                                he100 = ht;
                                             }
+
                                             tempBrutos.push({
                                                 data: dataNormalizada,
                                                 nome: (colab.nome || "SEM NOME").trim().toUpperCase(),
                                                 funcao: (colab.funcao || 'GERAL').trim().toUpperCase(),
                                                 entrada: colab.horaInicio || colab.entrada1 || '--:--',
                                                 saida: colab.horaFim || colab.saida1 || '--:--',
-                                                ht: ht, hn: hn, he50: he50, he100: he100,
-                                                tipo: metadataDia.tipo, descFeriado: metadataDia.desc, obra: obraNome
+                                                ht: ht,
+                                                hn: hn,
+                                                he50: he50,
+                                                he100: he100,
+                                                tipo: metadataDia.tipo,
+                                                descFeriado: metadataDia.desc,
+                                                obra: obraNome
                                             });
                                         });
                                     }
@@ -813,7 +818,7 @@
 
             const dataInícioNome = document.getElementById('filtro-inicio').value.split('-').reverse().join('-');
             const dataFimNome = document.getElementById('filtro-fim').value.split('-').reverse().join('-');
-            const nomeArquivo = `Relatorio_Horas_${dataInícioNome}_à_${dataFimNome}.xlsx`;
+            const nomeArquivo = `Relatorio_Horas_Pacopedra_${dataInícioNome}_a_${dataFimNome}.xlsx`;
 
             XLSX.writeFile(wb, nomeArquivo);
         }
