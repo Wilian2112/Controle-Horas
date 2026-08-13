@@ -44,7 +44,7 @@
 
     <!-- LOGIN OVERLAY -->
     <div id="login-overlay" class="fixed inset-0 flex items-center justify-center glass-overlay px-4">
-        <div class="bg-white rounded-3xl p-8 sm:p-10 w-full max-w-md text-center shadow-2xl border border-slate-100">
+        <div class="bg-white rounded-3xl p-8 sm:p-10 w-full max-md text-center shadow-2xl border border-slate-100">
             <div class="mb-10">
                 <img src="https://media.licdn.com/dms/image/v2/C4E1BAQEz2b3JzU1yXg/company-background_10000/company-background_10000/0/1584110762080/pacopedra_obras_de_infraestrutura_cover?e=2147483647&v=beta&t=swVZCqY1quMXcVjRJpTyMsnuUBe2NuY-0XWGRkpMRe0" 
                      alt="Pacopedra Logo" class="w-auto h-16 mx-auto mb-4 object-cover">
@@ -57,7 +57,7 @@
                     <p id="login-error-msg" class="h-5 text-rose-500 text-[11px] font-black uppercase tracking-widest"></p>
                 </div>
                 
-                <!-- ALTERAÇÃO: Adicionado onkeydown para detectar a tecla Enter -->
+                <!-- Tecla Enter configurada para chamar a função autenticar() -->
                 <input type="password" id="api-token" onkeydown="if(event.key === 'Enter') autenticar()" class="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-2xl text-center font-mono text-sm focus:ring-2 focus:ring-emerald-500 outline-none" placeholder="TOKEN API">
                 
                 <button onclick="autenticar()" class="w-full bg-emerald-900 hover:bg-emerald-800 text-white font-bold py-3.5 rounded-2xl uppercase tracking-wider text-sm shadow-lg transition-all mt-4">Entrar no Sistema</button>
@@ -237,6 +237,7 @@
 
     <script>
         const API_BASE = "https://apiexterna.diariodeobra.app/v1";
+        let tokenSessao = null; // Variável para armazenar o token apenas durante a sessão atual
         let dadosBrutosGlobal = []; 
         let resumoGlobal = [];
         let obrasNomesList = [];
@@ -262,10 +263,8 @@
             document.getElementById('filtro-fim').value = hoje.toISOString().split('T')[0];
             const primeiro = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
             document.getElementById('filtro-inicio').value = primeiro.toISOString().split('T')[0];
-            if(sessionStorage.getItem('pacopedra_token')) {
-                document.getElementById('login-overlay').style.display = 'none';
-                buscarDados();
-            }
+            
+            // Removido o login automático para garantir que F5 peça o token novamente
         };
 
         async function autenticar() {
@@ -286,7 +285,7 @@
             try {
                 const res = await fetch(`${API_BASE}/empresa`, { headers: { 'token': t } });
                 if(res.ok) {
-                    sessionStorage.setItem('pacopedra_token', t);
+                    tokenSessao = t; // Salva o token apenas na memória (apaga no F5)
                     document.getElementById('login-overlay').style.display = 'none';
                     buscarDados();
                 } else {
@@ -303,7 +302,7 @@
             }
         }
 
-        function sair() { sessionStorage.removeItem('pacopedra_token'); location.reload(); }
+        function sair() { tokenSessao = null; location.reload(); }
 
         function timeToDecimal(t) {
             if(!t || !t.includes(':')) return 0;
@@ -495,14 +494,16 @@
         }
 
         async function buscarDados() {
-            const token = sessionStorage.getItem('pacopedra_token');
+            const token = tokenSessao; // Utiliza o token da memória
             const dIni = document.getElementById('filtro-inicio').value;
             const dFim = document.getElementById('filtro-fim').value;
             if(!token) return;
+
             document.getElementById('loading-state').classList.remove('hidden');
             document.getElementById('status-bar').classList.remove('hidden');
             document.getElementById('empty-state').classList.add('hidden');
             document.getElementById('corpo-resumo').innerHTML = '';
+            
             let lidos = 0;
             let tempBrutos = [];
             try {
@@ -541,13 +542,8 @@
                                                 funcao: (colab.funcao || 'GERAL').trim().toUpperCase(),
                                                 entrada: colab.horaInicio || colab.entrada1 || '--:--',
                                                 saida: colab.horaFim || colab.saida1 || '--:--',
-                                                ht: ht,
-                                                hn: hn,
-                                                he50: he50,
-                                                he100: he100,
-                                                tipo: metadataDia.tipo,
-                                                descFeriado: metadataDia.desc,
-                                                obra: obraNome
+                                                ht: ht, hn: hn, he50: he50, he100: he100,
+                                                tipo: metadataDia.tipo, descFeriado: metadataDia.desc, obra: obraNome
                                             });
                                         });
                                     }
@@ -817,10 +813,10 @@
                 XLSX.utils.book_append_sheet(wb, ws, mes.substring(0, 31));
             });
 
-            // ALTERAÇÃO: Nome do arquivo agora contém as datas do filtro
+            // Nome do arquivo agora contém as datas do filtro
             const dataInícioNome = document.getElementById('filtro-inicio').value.split('-').reverse().join('-');
             const dataFimNome = document.getElementById('filtro-fim').value.split('-').reverse().join('-');
-            const nomeArquivo = `Relatorio_RH_Pacopedra_${dataInícioNome}_a_${dataFimNome}.xlsx`;
+            const nomeArquivo = `Relatorio_Horas_${dataInícioNome}_à_${dataFimNome}.xlsx`;
 
             XLSX.writeFile(wb, nomeArquivo);
         }
